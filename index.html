@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clinical Guard AI - Clinical Trial Anomaly Detection</title>
+  
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- FontAwesome Icons CDN -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+  <!-- PapaParse CDN for CSV Import -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  
+  <!-- SheetJS CDN for Excel Import -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  
+  <!-- Application CSS -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Top Navigation Navbar -->
+  <nav class="navbar">
+    <div class="brand">
+      <div class="brand-logo">
+        <i class="fa-solid fa-microscope"></i>
+      </div>
+      <div class="brand-text">
+        <h1>Clinical Guard AI</h1>
+      </div>
+    </div>
+
+    <div class="nav-controls">
+      <button id="btnExportClean" class="btn btn-primary">
+        <i class="fa-solid fa-download"></i> Export Report
+      </button>
+    </div>
+  </nav>
+
+  <!-- Clean Dataset Ingestion Bar -->
+  <section class="upload-dropzone-hero">
+    <div class="dropzone-box" id="dropzoneBox">
+      <div class="dropzone-left">
+        <div class="dropzone-icon">
+          <i class="fa-solid fa-cloud-arrow-up" style="color: var(--primary); font-size: 2.2rem;"></i>
+        </div>
+        <div class="dropzone-text">
+          <h3>Upload Clinical Dataset (CSV / Excel / JSON)</h3>
+          <p>Drag and drop synthetic file to automatically detect and explain data quality anomalies</p>
+        </div>
+      </div>
+
+      <div class="dropzone-right">
+        <input type="file" id="heroFileInput" accept=".csv, .xlsx, .xls, .json" style="display: none;">
+        <button class="btn btn-secondary" id="btnBrowseFiles">
+          <i class="fa-solid fa-folder-open"></i> Browse File
+        </button>
+      </div>
+    </div>
+
+    <!-- Quick Preset Dataset Selector Bar -->
+    <div class="preset-selector-bar">
+      <span class="preset-label">Or test with preset:</span>
+      <button class="preset-chip active" data-preset="oncology">Phase III Oncology Trial</button>
+      <button class="preset-chip" data-preset="cardiology">Phase II Cardiology Trial</button>
+      <button class="preset-chip" data-preset="vaccine">Phase III Vaccine Trial</button>
+    </div>
+
+    <!-- Status Banner Notification -->
+    <div id="uploadStatusBanner" class="upload-status-banner" style="display: none;">
+      <i class="fa-solid fa-circle-check"></i> <span id="uploadStatusText">File successfully analyzed!</span>
+    </div>
+  </section>
+
+  <!-- Navigation Tabs -->
+  <div class="tabs-container">
+    <button class="tab-btn active" data-tab="tab-overview">
+      <i class="fa-solid fa-chart-pie"></i> Overview & Risk Analytics
+    </button>
+    <button class="tab-btn" data-tab="tab-datagrid">
+      <i class="fa-solid fa-table-cells"></i> Data Explorer & Anomaly Grid
+    </button>
+    <button class="tab-btn" data-tab="tab-sitequality">
+      <i class="fa-solid fa-hospital-user"></i> Site Quality Matrix
+    </button>
+    <button class="tab-btn" data-tab="tab-auditlog">
+      <i class="fa-solid fa-clipboard-check"></i> Audit Log (<span id="auditCount">0</span>)
+    </button>
+  </div>
+
+  <!-- Main Content Container -->
+  <main class="main-container">
+
+    <!-- TAB 1: OVERVIEW & RISK ANALYTICS -->
+    <div id="tab-overview" class="tab-content fade-in">
+      
+      <!-- KPI Cards Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Total Records</span>
+            <div class="kpi-icon" style="background: rgba(59, 130, 246, 0.15); color: #3b82f6;">
+              <i class="fa-solid fa-id-card"></i>
+            </div>
+          </div>
+          <div class="kpi-value" id="kpiTotalRecords">0</div>
+          <div class="kpi-subtext">Active clinical trial subjects</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Anomalies Flagged</span>
+            <div class="kpi-icon" style="background: rgba(239, 68, 68, 0.15); color: #ef4444;">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+          </div>
+          <div class="kpi-value" id="kpiAnomalies" style="color: #ef4444;">0</div>
+          <div class="kpi-subtext"><span id="kpiAnomalyPct">0%</span> of dataset requires review</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Trial Quality Score</span>
+            <div class="kpi-icon" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">
+              <i class="fa-solid fa-shield-halved"></i>
+            </div>
+          </div>
+          <div class="kpi-value" id="kpiQualityScore" style="color: #10b981;">--</div>
+          <div class="kpi-subtext" id="kpiQualitySubtext">Data Integrity Index (0-100)</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Critical Safety Risk</span>
+            <div class="kpi-icon" style="background: rgba(249, 115, 22, 0.15); color: #f97316;">
+              <i class="fa-solid fa-biohazard"></i>
+            </div>
+          </div>
+          <div class="kpi-value" id="kpiCriticalCount" style="color: #f97316;">0</div>
+          <div class="kpi-subtext">Immediate DCF escalation required</div>
+        </div>
+      </div>
+
+      <!-- Charts Section Grid -->
+      <div class="charts-grid" style="margin-top: 1.5rem;">
+        
+        <!-- Risk Distribution Doughnut -->
+        <div class="chart-card col-span-4">
+          <div class="chart-card-header">
+            <h3><i class="fa-solid fa-chart-donut" style="color: var(--primary);"></i> Risk Severity Distribution</h3>
+          </div>
+          <div class="chart-container">
+            <canvas id="chartRiskSeverity"></canvas>
+          </div>
+        </div>
+
+        <!-- Anomaly Categories Bar Chart -->
+        <div class="chart-card col-span-8">
+          <div class="chart-card-header">
+            <h3><i class="fa-solid fa-chart-column" style="color: var(--secondary);"></i> Anomaly Types Breakdown</h3>
+          </div>
+          <div class="chart-container">
+            <canvas id="chartAnomalyTypes"></canvas>
+          </div>
+        </div>
+
+        <!-- Biomarker Scatter Plot Outlier Detection -->
+        <div class="chart-card col-span-8">
+          <div class="chart-card-header">
+            <h3><i class="fa-solid fa-circle-nodes" style="color: var(--accent-cyan);"></i> Statistical Outlier Detection</h3>
+          </div>
+          <div class="chart-container">
+            <canvas id="chartOutliers"></canvas>
+          </div>
+        </div>
+
+        <!-- Site Quality Bar Chart -->
+        <div class="chart-card col-span-4">
+          <div class="chart-card-header">
+            <h3><i class="fa-solid fa-hospital" style="color: #f59e0b;"></i> Anomaly Rate by Trial Site</h3>
+          </div>
+          <div class="chart-container">
+            <canvas id="chartSiteComparison"></canvas>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- TAB 2: DATA EXPLORER & ANOMALY GRID -->
+    <div id="tab-datagrid" class="tab-content fade-in" style="display: none;">
+      <div class="data-section">
+        
+        <!-- Toolbar & Search -->
+        <div class="toolbar">
+          <div class="search-wrapper">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="searchInput" class="search-input" placeholder="Search by Subject ID, Site ID, or Rule...">
+          </div>
+
+          <div class="filter-group">
+            <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">Filter Severity:</span>
+            <button class="filter-badge active" data-filter="ALL">All Records</button>
+            <button class="filter-badge" data-filter="CRITICAL">Critical</button>
+            <button class="filter-badge" data-filter="HIGH">High</button>
+            <button class="filter-badge" data-filter="MEDIUM">Medium</button>
+            <button class="filter-badge" data-filter="LOW">Low</button>
+            <button class="filter-badge" data-filter="CLEAN">Clean Pass</button>
+          </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="table-responsive">
+          <table class="data-table" id="datasetTable">
+            <thead>
+              <tr id="tableHeader">
+                <!-- Dynamically populated -->
+              </tr>
+            </thead>
+            <tbody id="tableBody">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Pagination Controls Bar -->
+        <div class="pagination-bar" id="paginationBar">
+          <div class="pagination-info">
+            Showing <span id="pagStart">1</span>-<span id="pagEnd">50</span> of <span id="pagTotal">0</span> records
+          </div>
+          <div class="pagination-controls">
+            <label style="font-size: 0.8rem; color: var(--text-muted);">Rows per page:</label>
+            <select id="pageSizeSelect" class="select-input" style="background: rgba(15,23,42,0.8); border: 1px solid var(--border-color); padding: 0.2rem 0.5rem; border-radius: 6px;">
+              <option value="50">50</option>
+              <option value="100">100</option>
+              <option value="250">250</option>
+              <option value="500">500</option>
+            </select>
+
+            <button id="btnPrevPage" class="btn btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+              <i class="fa-solid fa-chevron-left"></i> Prev
+            </button>
+            <span style="font-size: 0.85rem; font-weight: 600;" id="pageIndicator">Page 1 of 1</span>
+            <button id="btnNextPage" class="btn btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+              Next <i class="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- TAB 3: SITE QUALITY MATRIX -->
+    <div id="tab-sitequality" class="tab-content fade-in" style="display: none;">
+      <div class="data-section">
+        <h3 style="font-size: 1.1rem; margin-bottom: 0.5rem;"><i class="fa-solid fa-building-circle-exclamation"></i> Trial Site Quality Matrix</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+          Monitors trial investigator site quality. Highlights sites with high error rates, rounded numbers, or potential data fabrication.
+        </p>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Site ID</th>
+                <th>Total Subjects</th>
+                <th>Anomalous Subjects</th>
+                <th>Site Error Rate</th>
+                <th>Digit Preference Flag</th>
+                <th>Quality Rating</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="siteMatrixBody">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: AUDIT LOG -->
+    <div id="tab-auditlog" class="tab-content fade-in" style="display: none;">
+      <div class="data-section">
+        <h3 style="font-size: 1.1rem; margin-bottom: 0.5rem;"><i class="fa-solid fa-list-check"></i> Resolution Audit Log</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+          Maintains GCP compliance audit trail for all accepted records and issued Data Clarification Forms (DCFs).
+        </p>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Subject ID</th>
+                <th>Site ID</th>
+                <th>Action Taken</th>
+                <th>Reviewer Notes / DCF Reason</th>
+                <th>Previous Risk Score</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="auditLogBody">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- SIDE DRAWER: AI EXPLANATION & ACTION PANEL -->
+  <div class="drawer-overlay" id="drawerOverlay"></div>
+  <aside class="drawer" id="aiDrawer">
+    <div class="drawer-header">
+      <h2><i class="fa-solid fa-brain" style="color: var(--secondary);"></i> AI Anomaly Insights</h2>
+      <button class="close-btn" id="btnCloseDrawer"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
+    <div class="drawer-body">
+      
+      <!-- Subject Header Card -->
+      <div class="drawer-section">
+        <div class="kv-grid">
+          <div class="kv-item">
+            <label>Subject ID</label>
+            <span id="drawerSubjectId">--</span>
+          </div>
+          <div class="kv-item">
+            <label>Site ID</label>
+            <span id="drawerSiteId">--</span>
+          </div>
+          <div class="kv-item">
+            <label>Risk Score</label>
+            <span id="drawerRiskScore">--</span>
+          </div>
+          <div class="kv-item">
+            <label>Severity Level</label>
+            <span id="drawerSeverity">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Natural Language Explanation Box -->
+      <div class="ai-insight-box">
+        <div class="ai-insight-header">
+          <span class="ai-badge"><i class="fa-solid fa-sparkles"></i> AI Explanation Engine</span>
+          <span id="drawerConfidence" style="font-size: 0.75rem; color: var(--text-muted);">98% Confidence</span>
+        </div>
+        <p class="ai-explanation-text" id="drawerExplanation">
+          Select a subject from the anomaly grid to view AI diagnosis.
+        </p>
+      </div>
+
+      <!-- Detected Anomaly Items List -->
+      <div class="drawer-section">
+        <div class="drawer-section-title">Detected Anomaly Flags (<span id="drawerFlagCount">0</span>)</div>
+        <div id="drawerFlagsList" style="display: flex; flex-direction: column; gap: 0.6rem;">
+          <!-- Dynamically populated -->
+        </div>
+      </div>
+
+      <!-- Recommended Action Box -->
+      <div class="drawer-section">
+        <div class="drawer-section-title">Recommended Clinical Action</div>
+        <p id="drawerRecommendation" style="font-size: 0.85rem; color: var(--text-main); line-height: 1.5;">
+          --
+        </p>
+      </div>
+
+      <!-- Reviewer Notes Input -->
+      <div class="form-group">
+        <label for="reviewerNotes">Reviewer Comments / DCF Query Note:</label>
+        <textarea id="reviewerNotes" class="form-control" rows="3" placeholder="Enter clinical rationale or query details..."></textarea>
+      </div>
+
+    </div>
+
+    <div class="drawer-footer">
+      <button id="btnApproveRecord" class="btn btn-success" style="flex: 1;">
+        <i class="fa-solid fa-check"></i> Accept / Approve
+      </button>
+      <button id="btnIssueDCF" class="btn btn-danger" style="flex: 1;">
+        <i class="fa-solid fa-paper-plane"></i> Issue DCF Query
+      </button>
+    </div>
+  </aside>
+
+  <!-- LOADING OVERLAY MODAL FOR LARGE DATASETS -->
+  <div class="modal-overlay" id="loadingModal">
+    <div class="modal-card" style="text-align: center; width: 400px; padding: 2.5rem 1.5rem;">
+      <div style="font-size: 2.5rem; color: var(--primary); margin-bottom: 1rem;">
+        <i class="fa-solid fa-atom fa-spin"></i>
+      </div>
+      <h3 style="font-size: 1.15rem; font-weight: 700;">Running AI Anomaly Engine...</h3>
+      <p id="loadingStatusText" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem;">
+        Analyzing dataset records...
+      </p>
+    </div>
+  </div>
+
+  <!-- JavaScript Modules -->
+  <script src="dataset.js"></script>
+  <script src="anomalyEngine.js"></script>
+  <script src="app.js"></script>
+
+</body>
+</html>
